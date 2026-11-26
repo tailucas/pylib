@@ -106,11 +106,40 @@ sentry_sdk.init(send_default_pii=True)
 
 # OTEL
 
+# The exporters log their own transport failures. Sentry is initialised above
+# with PII on, so each of those records would become an event; a collector that
+# is briefly unreachable must not page anyone. Both protocols are ignored
+# because OTEL_EXPORTER_OTLP_PROTOCOL selects between them at run time.
 ignore_logger("opentelemetry.exporter.otlp.proto.http._log_exporter")
 ignore_logger("opentelemetry.exporter.otlp.proto.http.metric_exporter")
 ignore_logger("opentelemetry.exporter.otlp.proto.http.trace_exporter")
+ignore_logger("opentelemetry.exporter.otlp.proto.grpc._log_exporter")
+ignore_logger("opentelemetry.exporter.otlp.proto.grpc.metric_exporter")
+ignore_logger("opentelemetry.exporter.otlp.proto.grpc.trace_exporter")
 
 otel_protocol = os.environ.get("OTEL_EXPORTER_OTLP_PROTOCOL", "grpc").strip().lower()
+
+# A missing endpoint is the difference between "telemetry is collected" and
+# "every export is refused by 127.0.0.1" (the SDK default). Warn only when the
+# process declares a service identity: the CLI tools import this package too and
+# have nothing to export, so they must stay quiet.
+_otel_endpoint_configured = any(
+    os.environ.get(key, "").strip()
+    for key in (
+        "OTEL_EXPORTER_OTLP_ENDPOINT",
+        "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
+        "OTEL_EXPORTER_OTLP_METRICS_ENDPOINT",
+        "OTEL_EXPORTER_OTLP_LOGS_ENDPOINT",
+    )
+)
+_otel_service_identity = any(
+    os.environ.get(key, "").strip() for key in ("OTEL_SERVICE_NAME", "OTEL_RESOURCE_ATTRIBUTES")
+)
+if not _otel_endpoint_configured and _otel_service_identity:
+    log.warning(
+        "No OTLP endpoint configured; the exporter will use the SDK default (localhost)",
+        extra={"protocol": otel_protocol},
+    )
 span_exporter: SpanExporter
 metric_exporter: MetricExporter
 log_exporter: LogRecordExporter

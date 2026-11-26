@@ -26,8 +26,11 @@ The package is organized under `src/tailucas_pylib/` with the following key modu
   - `process.py`: Signal handler (`SignalHandler`) with subprocess execution (`exec_cmd`) helpers.
 
 * **Communication:**
-  - `rabbit.py`: [RabbitMQ][rabbit-url] integration with `MQConnection`, `ZMQListener` (consumes RabbitMQ messages and forwards to ZMQ), and `RabbitMQRelay` (bridges ZMQ to RabbitMQ).
+  - `rabbit.py`: [RabbitMQ][rabbit-url] integration with `MQConnection`, `ZMQListener` (consumes RabbitMQ messages and forwards to ZMQ), and `RabbitMQRelay` (bridges ZMQ to RabbitMQ). `TracingZMQListener` and `TracingRabbitMQRelay` are the trace-aware bridges: a carrier that arrived inside the body is forwarded beside the payload, and re-injected when the relay publishes.
   - `zmq.py`: [ZeroMQ][zmq-url] socket creation, lifecycle management (`Closable`), and graceful context teardown.
+
+* **Observability:**
+  - `tracing.py`: OpenTelemetry span error reporting and a guarded provider shutdown, plus the W3C trace-context carrier helpers every application needs to keep one trace across a boundary: `carrier_from_message`, `detach_carrier`, `split_zmq_message`, `extract_context`, `has_remote_parent`, `inject_context`, `inject_into`. A producer injects, a consumer extracts and parents its span, a forwarder re-injects a refreshed context. OpenTelemetry is the optional `monitoring` extra, so the dict-only helpers keep working without it.
 
 * **Utilities:**
   - `data.py`: Builds MessagePack payloads with timestamp and optional data for IPC.

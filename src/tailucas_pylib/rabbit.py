@@ -1,3 +1,5 @@
+from collections.abc import Mapping
+
 import pika
 import umsgpack as msgpack
 import zmq
@@ -13,6 +15,7 @@ from . import log, threads
 from .app import AppThread
 from .data import make_payload
 from .handler import exception_handler
+from .tracing import detach_carrier, extract_context, inject_into
 
 ignore_logger("pika.adapters.base_connection")
 ignore_logger("pika.adapters.blocking_connection")
@@ -21,6 +24,10 @@ ignore_logger("pika.adapters.utils.io_services_utils")
 
 BLOCKED_CONNECTION_TIMEOUT = 5
 PUBLISH_RETRIES = 3
+
+#: Returned by ``ZMQListener._decode`` for a body that cannot be unpacked, so a
+#: valid payload that legitimately unpacks to ``None`` is still forwarded.
+_DECODE_FAILED = object()
 
 
 class MQConnection(AppThread):
@@ -215,6 +222,19 @@ class ZMQListener(MQConnection):
             finally:
                 log.debug("RabbitMQ listener has finished.")
 
+    def _decode(self, topic, body):
+        """Unpack one RabbitMQ body, or log (without the body) and report failure."""
+        try:
+            return msgpack.unpackb(body)
+        except UnpackException:
+            # never log the body: a camera event is an entire frame
+            log.exception("Bad message", extra={"topic": topic, "message_bytes": len(body)})
+            return _DECODE_FAILED
+
+    def _forward(self, topic_parts, device_event):
+        """Hand one decoded event to the in-process pipeline."""
+        self.processor.send_pyobj({topic_parts[2]: device_event})
+
     def callback(self, ch, method, properties, body):
         topic = method.routing_key
         log.debug("Message received", extra={"topic": topic, "message_bytes": len(body)})
@@ -227,18 +247,36 @@ class ZMQListener(MQConnection):
             return
         if topic_parts[1] not in ["heartbeat", "leader"]:
             log.debug("Device event on topic", extra={"topic": topic})
-        device_event = None
-        try:
-            device_event = msgpack.unpackb(body)
-        except UnpackException:
-            log.exception("Bad message", extra={"body": body})
+        device_event = self._decode(topic, body)
+        if device_event is _DECODE_FAILED:
             return
         try:
-            self.processor.send_pyobj({topic_parts[2]: device_event})
+            self._forward(topic_parts, device_event)
         except Exception as e:
             log.debug(self.__class__.__name__, exc_info=True)
             if not threads.shutting_down:
                 raise e
+
+
+class TracingZMQListener(ZMQListener):
+    """``ZMQListener`` that keeps the W3C carrier beside the payload, not inside it.
+
+    The base listener forwards ``{<topic>: <body>}`` and leaves the carrier where
+    the producer put it — inside the body — so a consumer that looks for a
+    top-level ``traceparent`` silently loses the trace. This variant removes the
+    carrier from the body and forwards ``({<topic>: <payload>}, carrier)``, which
+    ``tailucas_pylib.tracing.split_zmq_message`` splits on the other side.
+
+    A body that is not a mapping has no carrier to detach and is forwarded
+    unchanged.
+    """
+
+    def _forward(self, topic_parts, device_event):
+        if not isinstance(device_event, Mapping):
+            super()._forward(topic_parts, device_event)
+            return
+        payload, carrier = detach_carrier(device_event)
+        self.processor.send_pyobj(({topic_parts[2]: payload}, carrier))
 
 
 class RabbitMQRelay(AppThread):
@@ -276,8 +314,22 @@ class RabbitMQRelay(AppThread):
     def close(self):
         self._mq_connection.close()
 
+    def prepare(self, event_payload, carrier=None):
+        """Return the payload to publish; a subclass may add a trace carrier.
+
+        ``carrier`` is the third element of a ``(topic, payload, carrier)``
+        message and is ``None`` for the plain two-element form.
+        """
+        return event_payload
+
     def process_message(self, zmq_socket):
-        event_topic, event_payload = zmq_socket.recv_pyobj()
+        received = zmq_socket.recv_pyobj()
+        carrier = None
+        if isinstance(received, tuple) and len(received) == 3:
+            event_topic, event_payload, carrier = received
+        else:
+            event_topic, event_payload = received
+        event_payload = self.prepare(event_payload, carrier)
         try:
             self._mq_channel.basic_publish(
                 exchange=self._mq_config_exchange,
@@ -308,3 +360,24 @@ class RabbitMQRelay(AppThread):
         ) as zmq_socket:
             while not threads.shutting_down:
                 self.process_message(zmq_socket=zmq_socket)
+
+
+class TracingRabbitMQRelay(RabbitMQRelay):
+    """``RabbitMQRelay`` that carries the trace context forward with the payload.
+
+    A producer stage hands the relay ``(topic, payload, carrier)``, where the
+    carrier is the context of the work that produced the payload. The relay
+    extracts that context and writes it back into the body, so the next consumer
+    parents on the producing span instead of starting an unrelated trace.
+
+    With no carrier the current context is used, and with no active span the body
+    is published unchanged — an untraced message stays untraced rather than
+    acquiring a partial one.
+    """
+
+    def prepare(self, event_payload, carrier=None):
+        if not isinstance(event_payload, Mapping):
+            return event_payload
+        payload = dict(event_payload)
+        inject_into(payload, extract_context(carrier) if carrier else None)
+        return payload

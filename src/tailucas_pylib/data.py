@@ -13,8 +13,15 @@ def make_payload(timestamp=None, data=None, pack=True):
             payload.update(data)
         else:
             payload["data"] = data
-    if log.level == logging.DEBUG:
-        log.debug("Payload created", extra={"payload": payload})
     if pack:
-        return msgpack.packb(payload)
+        packed = msgpack.packb(payload)
+        # never log the payload itself: a camera event is an entire frame
+        if log.level == logging.DEBUG:
+            log.debug(
+                "Payload created",
+                extra={"payload_bytes": len(packed), "payload_keys": len(payload)},
+            )
+        return packed
+    if log.level == logging.DEBUG:
+        log.debug("Payload created", extra={"payload_keys": len(payload)})
     return payload
