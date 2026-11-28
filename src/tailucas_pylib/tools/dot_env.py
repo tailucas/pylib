@@ -6,7 +6,7 @@ The previous mechanism ran the generation *inside the application image*
 `KEY=value` lines required building or pulling a 4-6 GB image and having the
 project checked out. This tool needs nothing but `uv`:
 
-    uvx --from "tailucas-pylib[creds]==0.10.0" dot_env \
+    uvx --from "tailucas-pylib[creds]==0.10.1" dot_env \
         --item ENV.<project> --base base.env --out .env
 
 Each behaviour below replaces a bug observed in the shell pipeline it
@@ -342,10 +342,12 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
     )
     parser.add_argument(
         "--lint",
-        action="append",
+        action="extend",
+        nargs="+",
         default=[],
         metavar="PATH",
-        help="check an existing env file for duplicate keys and exit; repeatable",
+        help="check existing env files for duplicate keys and exit; accepts "
+        "several paths after one flag",
     )
     parser.add_argument(
         "--mode",

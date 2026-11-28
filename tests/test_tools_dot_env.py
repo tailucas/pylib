@@ -345,6 +345,20 @@ def test_main_lint_flags_duplicates(monkeypatch, capsys, tmp_path):
     assert "duplicate key 'A'" in captured.out
 
 
+def test_main_lint_accepts_several_paths_after_one_flag(monkeypatch, capsys, tmp_path):
+    """`--lint a b` (shell-expanded globs) must work, not just repeated flags."""
+    first = tmp_path / "one.env"
+    first.write_text("A=1\n")
+    second = tmp_path / "two.env"
+    second.write_text("A=1\nB=2\nA=3\n")
+    with pytest.raises(SystemExit) as exc_info:
+        _run(monkeypatch, capsys, ["--lint", str(first), str(second)])
+    assert exc_info.value.code == 2
+    captured = capsys.readouterr()
+    assert "one.env: 1 keys, no duplicates" in captured.out
+    assert "duplicate key 'A'" in captured.out
+
+
 def test_main_lint_clean_exits_zero(monkeypatch, capsys, tmp_path):
     good = tmp_path / "good.env"
     good.write_text("A=1\nB=2\n")
