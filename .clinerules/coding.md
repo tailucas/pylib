@@ -18,12 +18,17 @@ conservatism and backward compatibility are the default posture.
 - `__init__.py` is the application bootstrap: it configures the `log` logger
   (JSON formatter), loads `app.conf` from `WORK_DIR`, and resolves
   `APP_NAME` / `DEVICE_NAME` / `DEVICE_NAME_BASE`. It must stay import-safe
-  with **no heavy dependencies** (stdlib + `python-json-logger` only).
+  with **no heavy dependencies** (stdlib + `python-json-logger` + `sentry_sdk`,
+  which is a base dependency). Anything from an extra — notably the whole
+  OpenTelemetry SDK — is imported inside `setup_telemetry()` and reached only
+  through `otel_available()`, so `tailucas-pylib[creds]` (the `dot_env` tool on
+  a deployment host) imports the package without the `monitoring` extra.
 - `creds.py` defines its own logger with `logging.getLogger(APP_NAME)` because
   it cannot import the package `__init__` (import cycle). Keep it that way.
 - CLI entry points live under `tools/` and are exposed via `[project.scripts]`
-  (`aws_configure`, `config_interpol`, `cred_tool`, `yaml_interpol`). Tools
-  print to stdout/stderr; they do not use the `log` logger.
+  (`aws_configure`, `config_interpol`, `cred_tool`, `dot_env`,
+  `yaml_interpol`). Tools print to stdout/stderr; they do not use the `log`
+  logger.
 
 ## 2. Optional Dependencies (Extras)
 

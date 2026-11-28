@@ -45,6 +45,10 @@ The package is organized under `src/tailucas_pylib/` with the following key modu
 * **Command-line Tools (`tools/`):**
   - `config_interpol.py`: Interpolates a config file with environment variables or an overlay config, outputting the resolved values.
   - `cred_tool.py`: Fetches and displays a 1Password credential read from stdin.
+  - `dot_env.py`: Generates a project `.env` from a 1Password item; the only
+    supported way to produce one, and it needs no container (`uvx --from
+    'tailucas-pylib[creds]==0.10.0' dot_env`). Refuses duplicate keys, escapes
+    for compose, writes atomically at 0600, and can `--check`/`--lint`.
   - `yaml_interpol.py`: Processes YAML templates, substituting values from configuration sections.
   - `aws_configure.py`: Generates AWS CLI configuration files from 1Password-stored credentials.
 

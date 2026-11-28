@@ -10,21 +10,10 @@ from locale import Error as LocaleError
 from logging import Handler, Logger
 from os import getenv
 from pathlib import Path
+from typing import Any
 from urllib.parse import urlparse
 
 import sentry_sdk
-from opentelemetry import metrics, trace
-from opentelemetry._logs import set_logger_provider
-from opentelemetry.sdk._logs import LoggerProvider, LoggingHandler
-from opentelemetry.sdk._logs.export import BatchLogRecordProcessor, LogRecordExporter
-from opentelemetry.sdk.metrics import MeterProvider
-from opentelemetry.sdk.metrics.export import (
-    MetricExporter,
-    PeriodicExportingMetricReader,
-)
-from opentelemetry.sdk.resources import Resource
-from opentelemetry.sdk.trace import TracerProvider
-from opentelemetry.sdk.trace.export import BatchSpanProcessor, SpanExporter
 from pythonjsonlogger.json import JsonFormatter
 from sentry_sdk.integrations.logging import ignore_logger
 
@@ -104,106 +93,146 @@ elif _syslog_warning:
 
 sentry_sdk.init(send_default_pii=True)
 
-# OTEL
+# OTEL is optional: only the `monitoring` extra installs it. A credentials-only
+# install (`tailucas-pylib[creds]`, e.g. the dot_env tool on a deployment host)
+# imports this package as well, so the exporters are set up behind a check
+# instead of being imported unconditionally.
+_OTEL_EXPORTER_LOGGERS = (
+    "opentelemetry.exporter.otlp.proto.http._log_exporter",
+    "opentelemetry.exporter.otlp.proto.http.metric_exporter",
+    "opentelemetry.exporter.otlp.proto.http.trace_exporter",
+    "opentelemetry.exporter.otlp.proto.grpc._log_exporter",
+    "opentelemetry.exporter.otlp.proto.grpc.metric_exporter",
+    "opentelemetry.exporter.otlp.proto.grpc.trace_exporter",
+)
 
-# The exporters log their own transport failures. Sentry is initialised above
-# with PII on, so each of those records would become an event; a collector that
-# is briefly unreachable must not page anyone. Both protocols are ignored
-# because OTEL_EXPORTER_OTLP_PROTOCOL selects between them at run time.
-ignore_logger("opentelemetry.exporter.otlp.proto.http._log_exporter")
-ignore_logger("opentelemetry.exporter.otlp.proto.http.metric_exporter")
-ignore_logger("opentelemetry.exporter.otlp.proto.http.trace_exporter")
-ignore_logger("opentelemetry.exporter.otlp.proto.grpc._log_exporter")
-ignore_logger("opentelemetry.exporter.otlp.proto.grpc.metric_exporter")
-ignore_logger("opentelemetry.exporter.otlp.proto.grpc.trace_exporter")
 
-otel_protocol = os.environ.get("OTEL_EXPORTER_OTLP_PROTOCOL", "grpc").strip().lower()
+def otel_available() -> bool:
+    """True when the optional `monitoring` extra is installed."""
+    try:
+        import opentelemetry.sdk  # noqa: F401
+    except ImportError:
+        return False
+    return True
 
-# A missing endpoint is the difference between "telemetry is collected" and
-# "every export is refused by 127.0.0.1" (the SDK default). Warn only when the
-# process declares a service identity: the CLI tools import this package too and
-# have nothing to export, so they must stay quiet.
-_otel_endpoint_configured = any(
-    os.environ.get(key, "").strip()
-    for key in (
-        "OTEL_EXPORTER_OTLP_ENDPOINT",
-        "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
-        "OTEL_EXPORTER_OTLP_METRICS_ENDPOINT",
-        "OTEL_EXPORTER_OTLP_LOGS_ENDPOINT",
+
+def setup_telemetry() -> None:
+    """Configure OTLP export for traces, metrics and logs.
+
+    Everything the SDK needs is imported here, not at module scope: a process
+    that only needs credentials must not require the `monitoring` extra.
+    """
+    from opentelemetry import metrics, trace
+    from opentelemetry._logs import set_logger_provider
+    from opentelemetry.sdk._logs import LoggerProvider, LoggingHandler
+    from opentelemetry.sdk._logs.export import BatchLogRecordProcessor
+    from opentelemetry.sdk.metrics import MeterProvider
+    from opentelemetry.sdk.metrics.export import PeriodicExportingMetricReader
+    from opentelemetry.sdk.resources import Resource
+    from opentelemetry.sdk.trace import TracerProvider
+    from opentelemetry.sdk.trace.export import BatchSpanProcessor
+
+    # The exporters log their own transport failures. Sentry is initialised above
+    # with PII on, so each of those records would become an event; a collector
+    # that is briefly unreachable must not page anyone. Both protocols are
+    # ignored because OTEL_EXPORTER_OTLP_PROTOCOL selects between them at run
+    # time.
+    for exporter_logger in _OTEL_EXPORTER_LOGGERS:
+        ignore_logger(exporter_logger)
+
+    otel_protocol = os.environ.get("OTEL_EXPORTER_OTLP_PROTOCOL", "grpc").strip().lower()
+
+    # A missing endpoint is the difference between "telemetry is collected" and
+    # "every export is refused by 127.0.0.1" (the SDK default). Warn only when
+    # the process declares a service identity: the CLI tools import this package
+    # too and have nothing to export, so they must stay quiet.
+    _otel_endpoint_configured = any(
+        os.environ.get(key, "").strip()
+        for key in (
+            "OTEL_EXPORTER_OTLP_ENDPOINT",
+            "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
+            "OTEL_EXPORTER_OTLP_METRICS_ENDPOINT",
+            "OTEL_EXPORTER_OTLP_LOGS_ENDPOINT",
+        )
     )
-)
-_otel_service_identity = any(
-    os.environ.get(key, "").strip() for key in ("OTEL_SERVICE_NAME", "OTEL_RESOURCE_ATTRIBUTES")
-)
-if not _otel_endpoint_configured and _otel_service_identity:
-    log.warning(
-        "No OTLP endpoint configured; the exporter will use the SDK default (localhost)",
+    _otel_service_identity = any(
+        os.environ.get(key, "").strip() for key in ("OTEL_SERVICE_NAME", "OTEL_RESOURCE_ATTRIBUTES")
+    )
+    if not _otel_endpoint_configured and _otel_service_identity:
+        log.warning(
+            "No OTLP endpoint configured; the exporter will use the SDK default (localhost)",
+            extra={"protocol": otel_protocol},
+        )
+    span_exporter: Any
+    metric_exporter: Any
+    log_exporter: Any
+    if otel_protocol == "grpc":
+        from opentelemetry.exporter.otlp.proto.grpc._log_exporter import (
+            OTLPLogExporter as GrpcOTLPLogExporter,
+        )
+        from opentelemetry.exporter.otlp.proto.grpc.metric_exporter import (
+            OTLPMetricExporter as GrpcOTLPMetricExporter,
+        )
+        from opentelemetry.exporter.otlp.proto.grpc.trace_exporter import (
+            OTLPSpanExporter as GrpcOTLPSpanExporter,
+        )
+
+        span_exporter = GrpcOTLPSpanExporter()
+        metric_exporter = GrpcOTLPMetricExporter()
+        log_exporter = GrpcOTLPLogExporter()
+    elif otel_protocol == "http/protobuf":
+        from opentelemetry.exporter.otlp.proto.http._log_exporter import (
+            OTLPLogExporter as HttpOTLPLogExporter,
+        )
+        from opentelemetry.exporter.otlp.proto.http.metric_exporter import (
+            OTLPMetricExporter as HttpOTLPMetricExporter,
+        )
+        from opentelemetry.exporter.otlp.proto.http.trace_exporter import (
+            OTLPSpanExporter as HttpOTLPSpanExporter,
+        )
+
+        span_exporter = HttpOTLPSpanExporter()
+        metric_exporter = HttpOTLPMetricExporter()
+        log_exporter = HttpOTLPLogExporter()
+    else:
+        raise ValueError(
+            f"Unsupported OTEL_EXPORTER_OTLP_PROTOCOL {otel_protocol!r}: "
+            f"expected 'grpc' or 'http/protobuf'"
+        )
+    log.debug(
+        "Configuring OpenTelemetry export",
         extra={"protocol": otel_protocol},
     )
-span_exporter: SpanExporter
-metric_exporter: MetricExporter
-log_exporter: LogRecordExporter
-if otel_protocol == "grpc":
-    from opentelemetry.exporter.otlp.proto.grpc._log_exporter import (
-        OTLPLogExporter as GrpcOTLPLogExporter,
+    # service.name comes from OTEL_SERVICE_NAME via the SDK's resource detector;
+    # an explicit attribute would override it (and an empty value would become
+    # "unknown_service"). OTEL_RESOURCE_ATTRIBUTES is honored the same way.
+    resource = Resource.create(
+        {
+            "service.instance.id": APP_NAME,
+        }
     )
-    from opentelemetry.exporter.otlp.proto.grpc.metric_exporter import (
-        OTLPMetricExporter as GrpcOTLPMetricExporter,
+    # traces
+    tracer_provider = TracerProvider(resource=resource)
+    tracer_provider.add_span_processor(BatchSpanProcessor(span_exporter))
+    trace.set_tracer_provider(tracer_provider)
+    # metrics
+    meter_provider = MeterProvider(
+        resource=resource,
+        metric_readers=[PeriodicExportingMetricReader(metric_exporter)],
     )
-    from opentelemetry.exporter.otlp.proto.grpc.trace_exporter import (
-        OTLPSpanExporter as GrpcOTLPSpanExporter,
-    )
+    metrics.set_meter_provider(meter_provider)
+    # logs
+    logger_provider = LoggerProvider(resource=resource)
+    logger_provider.add_log_record_processor(BatchLogRecordProcessor(log_exporter))
+    set_logger_provider(logger_provider)
+    log.addHandler(LoggingHandler(level=logging.NOTSET, logger_provider=logger_provider))
+    log.debug("Bridged logger into OpenTelemetry", extra={"logger": log.name})
 
-    span_exporter = GrpcOTLPSpanExporter()
-    metric_exporter = GrpcOTLPMetricExporter()
-    log_exporter = GrpcOTLPLogExporter()
-elif otel_protocol == "http/protobuf":
-    from opentelemetry.exporter.otlp.proto.http._log_exporter import (
-        OTLPLogExporter as HttpOTLPLogExporter,
-    )
-    from opentelemetry.exporter.otlp.proto.http.metric_exporter import (
-        OTLPMetricExporter as HttpOTLPMetricExporter,
-    )
-    from opentelemetry.exporter.otlp.proto.http.trace_exporter import (
-        OTLPSpanExporter as HttpOTLPSpanExporter,
-    )
 
-    span_exporter = HttpOTLPSpanExporter()
-    metric_exporter = HttpOTLPMetricExporter()
-    log_exporter = HttpOTLPLogExporter()
+if otel_available():
+    setup_telemetry()
 else:
-    raise ValueError(
-        f"Unsupported OTEL_EXPORTER_OTLP_PROTOCOL {otel_protocol!r}: "
-        f"expected 'grpc' or 'http/protobuf'"
-    )
-log.debug(
-    "Configuring OpenTelemetry export",
-    extra={"protocol": otel_protocol},
-)
-# service.name comes from OTEL_SERVICE_NAME via the SDK's resource detector;
-# an explicit attribute would override it (and an empty value would become
-# "unknown_service"). OTEL_RESOURCE_ATTRIBUTES is honored the same way.
-resource = Resource.create(
-    {
-        "service.instance.id": APP_NAME,
-    }
-)
-# traces
-tracer_provider = TracerProvider(resource=resource)
-tracer_provider.add_span_processor(BatchSpanProcessor(span_exporter))
-trace.set_tracer_provider(tracer_provider)
-# metrics
-meter_provider = MeterProvider(
-    resource=resource,
-    metric_readers=[PeriodicExportingMetricReader(metric_exporter)],
-)
-metrics.set_meter_provider(meter_provider)
-# logs
-logger_provider = LoggerProvider(resource=resource)
-logger_provider.add_log_record_processor(BatchLogRecordProcessor(log_exporter))
-set_logger_provider(logger_provider)
-log.addHandler(LoggingHandler(level=logging.NOTSET, logger_provider=logger_provider))
-log.debug("Bridged logger into OpenTelemetry", extra={"logger": log.name})
+    log.debug("OpenTelemetry is not installed; skipping telemetry setup")
 
 # use parent of this module's top-level __init__.py
 

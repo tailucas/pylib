@@ -1,6 +1,6 @@
 [project]
 name = "tailucas-pylib"
-version = "0.9.0"
+version = "0.10.0"
 description = "Add your description here"
 readme = "README.md"
 requires-python = ">=3.13"
@@ -105,6 +105,7 @@ features = [{ value = "mq", if = ["mq"] }]
 aws_configure = "tailucas_pylib.tools.aws_configure:main"
 config_interpol = "tailucas_pylib.tools.config_interpol:main"
 cred_tool = "tailucas_pylib.tools.cred_tool:main"
+dot_env = "tailucas_pylib.tools.dot_env:main"
 yaml_interpol = "tailucas_pylib.tools.yaml_interpol:main"
 
 [tool.ruff]

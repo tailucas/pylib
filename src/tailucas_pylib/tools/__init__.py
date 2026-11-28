@@ -1,7 +1,8 @@
 import sys
+from typing import NoReturn
 
 
-def err(msg, code=1):
+def err(msg: str, code: int = 1) -> NoReturn:
     print(msg, file=sys.stderr)
     exit(code)
 
