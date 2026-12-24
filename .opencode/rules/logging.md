@@ -1,5 +1,5 @@
 ---
-paths:
+globs:
   - "src/tailucas_pylib/**"
   - "tests/**"
   - "pyproject.toml"

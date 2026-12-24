@@ -1,5 +1,5 @@
 ---
-paths:
+globs:
   - "pyproject.toml"
   - "uv.lock"
   - "Makefile"
