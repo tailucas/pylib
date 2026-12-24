@@ -70,7 +70,7 @@ Heavy or situational dependencies are optional extras: `aws`, `creds`,
 
 ## 5. Style & Tooling
 
-- Python >= 3.11; ruff line length 100; double quotes; `ruff format` applied.
+- Python >= 3.13; ruff line length 100; double quotes; `ruff format` applied.
 - Lint gate: `uv run ruff check src/`, `uv run ruff format --check src/`,
   `uv run mypy src/tailucas_pylib/` (mypy is strict-configured but allows
   untyped defs; do not regress existing errors).
