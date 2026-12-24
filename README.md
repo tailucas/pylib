@@ -74,7 +74,7 @@ Also:
 * [Botoflow][botoflow-url]
 
 Core Technologies:
-- **Python 3.11+** - Primary runtime
+- **Python 3.13+** - Primary runtime
 - **1Password Connect/Service Account** - Credential management
 - **ZeroMQ** - Inter-process communication
 - **RabbitMQ** - Message queuing
