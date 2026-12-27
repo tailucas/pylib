@@ -216,7 +216,7 @@ def read_source(path: str) -> str:
     if path == "-":
         return sys.stdin.read()
     if path.startswith(("http://", "https://")):
-        with urllib.request.urlopen(path) as response:  # noqa: S310 - explicit scheme check
+        with urllib.request.urlopen(path, timeout=30) as response:  # noqa: S310 - explicit scheme check
             return str(response.read().decode("utf-8"))
     with open(path, encoding="utf-8") as file_pointer:
         return file_pointer.read()

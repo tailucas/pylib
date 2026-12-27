@@ -22,7 +22,7 @@ def get_secret_or_env(var_name: str) -> str | None:
                 "Reading secret from container secrets",
                 extra={"var_name": var_name, "secret_file": secret_file},
             )
-            return f.read()
+            return f.read().strip()
     log.debug("Reading secret from environment variable", extra={"var_name": var_name})
     return getenv(var_name)
 

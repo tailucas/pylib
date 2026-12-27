@@ -55,6 +55,15 @@ def test_make_payload_with_empty_data():
     assert "data" not in result
 
 
+def test_make_payload_with_non_sized_data():
+    """Non-sized truthy data (e.g. an int) must not crash make_payload."""
+    from tailucas_pylib.data import make_payload
+
+    result = make_payload(timestamp="1985-10-26T01:21:00-00:00", data=42, pack=False)
+    assert isinstance(result, dict)
+    assert result["data"] == 42
+
+
 def test_make_payload_pack_returns_bytes():
     """Test make_payload with pack=True returns bytes."""
     from tailucas_pylib.data import make_payload

@@ -100,3 +100,16 @@ def test_make_timestamp_with_fully_invalid_string():
 
     result = make_timestamp(timestamp="not-a-date-and-not-a-number")
     assert result is not None
+
+
+def test_make_timestamp_converts_aware_input_to_target_tz():
+    """Aware timestamps must be normalized to as_tz, not left in their source tz."""
+    import pytz
+
+    from tailucas_pylib.datetime import make_timestamp
+
+    src = pytz.timezone("US/Eastern")
+    dt = src.localize(__import__("datetime").datetime(1985, 10, 26, 1, 21, 0))
+    result = make_timestamp(timestamp=dt, as_tz=pytz.utc)
+    assert result.utcoffset().total_seconds() == 0
+    assert result.hour == 5  # 01:21 EDT == 05:21 UTC

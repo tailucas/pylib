@@ -20,8 +20,9 @@ _creds = None  # type: ignore
 def get_boto_session() -> Session:
     global _region, _akid, _role_arn, _sts_client, _boto_session, _boto_session_expiry, _creds
     if _creds is None:
-        _creds = Creds()  # type: ignore
-        _creds.validate_creds()  # type: ignore
+        creds = Creds()  # type: ignore
+        creds.validate_creds()  # type: ignore
+        _creds = creds
     if _region is None:
         _region = _creds.get_creds(f"AWS.{APP_NAME}/AWS_REGION")
     if _akid is None:
@@ -33,7 +34,7 @@ def get_boto_session() -> Session:
     if _boto_session is None or _boto_session_expiry <= datetime.now(UTC):
         refresh_boto_session = True
 
-    role_session_name = getenv("AWS_ROLE_ARN", f"{APP_NAME}-session")
+    role_session_name = getenv("AWS_ROLE_SESSION_NAME", f"{APP_NAME}-session")
     if not refresh_boto_session and _boto_session is not None:
         log.debug(
             "Using existing role session",

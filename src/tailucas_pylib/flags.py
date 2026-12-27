@@ -17,9 +17,10 @@ def is_flag_enabled(flag_name: str) -> bool:
     if _creds is None:
         from .creds import Creds  # type: ignore
 
-        _creds = Creds()  # type: ignore
-        _creds.validate_creds()  # type: ignore
-    flag_value = _creds.get_creds(f"flags/{flag_name}/value").strip().lower()
+        creds = Creds()  # type: ignore
+        creds.validate_creds()  # type: ignore
+        _creds = creds
+    flag_value = (_creds.get_creds(f"flags/{flag_name}/value") or "").strip().lower()
     is_enabled = flag_value in ["true", "1", "yes"]
     log.debug(
         "Feature flag evaluated",

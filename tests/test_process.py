@@ -31,3 +31,20 @@ def test_exec_cmd_log(caplog):
         and "log-test" in getattr(record, "stdout", "")
         for record in caplog.records
     )
+
+
+def test_exec_cmd_captures_stderr():
+    """exec_cmd must capture stderr so callers (e.g. bluetooth) can decode it."""
+    from tailucas_pylib.process import exec_cmd
+
+    out, err, rc = exec_cmd(["sh", "-c", "echo oops 1>&2; exit 3"])
+    assert rc == 3
+    assert b"oops" in (err or b"")
+
+
+def test_exec_cmd_timeout():
+    """exec_cmd honours an optional timeout and returns a sentinel code."""
+    from tailucas_pylib.process import exec_cmd
+
+    out, err, rc = exec_cmd(["sleep", "5"], timeout=0.1)
+    assert rc == -1

@@ -1,3 +1,5 @@
+import contextlib
+import threading
 from collections.abc import Mapping
 
 import pika
@@ -211,6 +213,16 @@ class ZMQListener(MQConnection):
             try:
                 self._setup_channel()
                 log.debug("Ready for RabbitMQ messages.")
+
+                def _stop_on_shutdown():
+                    while not threads.shutting_down:
+                        threads.interruptable_sleep.wait(1)
+                    channel = self._mq_channel
+                    if channel is not None:
+                        with contextlib.suppress(Exception):
+                            channel.stop_consuming()
+
+                threading.Thread(target=_stop_on_shutdown, daemon=True).start()
                 self._mq_channel.start_consuming()  # type: ignore
             except (
                 AMQPConnectionError,

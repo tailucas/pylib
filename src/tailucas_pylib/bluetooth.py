@@ -32,7 +32,11 @@ def l2ping(owner, device):
     else:
         log.debug(
             "l2ping exited non-zero",
-            extra={"exit_code": rc, "output": l2pingo, "error": err.decode(errors="replace")},
+            extra={
+                "exit_code": rc,
+                "output": l2pingo,
+                "error": err.decode(errors="replace") if err else "",
+            },
         )
     return None
 

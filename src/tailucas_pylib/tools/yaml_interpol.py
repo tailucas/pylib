@@ -7,13 +7,14 @@ import yaml
 
 
 def update_section(yaml_section, section_namespace, replacement):
-    if len(section_namespace) == 1:
-        yaml_section[section_namespace[0]] = replacement
+    namespace = list(section_namespace)
+    if len(namespace) == 1:
+        yaml_section[namespace[0]] = replacement
         return
-    yaml_section_name = section_namespace.pop(0)
+    yaml_section_name = namespace.pop(0)
     update_section(
         yaml_section=yaml_section[yaml_section_name],
-        section_namespace=section_namespace,
+        section_namespace=namespace,
         replacement=replacement,
     )
 

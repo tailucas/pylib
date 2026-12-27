@@ -6,9 +6,14 @@ from . import log
 from .threads import die
 
 
-def exec_cmd(cmd):
-    p = subprocess.Popen(cmd, stdout=subprocess.PIPE)
-    out, err = p.communicate()
+def exec_cmd(cmd, timeout=None):
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    try:
+        out, err = p.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        p.kill()
+        out, err = p.communicate()
+        return out, err, -1
     return out, err, p.returncode
 
 

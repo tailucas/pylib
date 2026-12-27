@@ -50,6 +50,20 @@ def make_timestamp(
             },
         )
         timestamp = new_timestamp
+    else:
+        # honour the requested target timezone for already-aware inputs too
+        new_timestamp = timestamp.astimezone(tz=as_tz)  # type: ignore[union-attr]
+        if new_timestamp.tzinfo != timestamp.tzinfo or str(new_timestamp) != str(timestamp):  # type: ignore[union-attr]
+            log.debug(
+                "Timestamp adjusted to requested timezone",
+                extra={
+                    "timestamp": str(timestamp),
+                    "new_timestamp": str(new_timestamp),
+                    "from_timezone": timestamp.tzname(),  # type: ignore[union-attr]
+                    "to_timezone": str(as_tz),
+                },
+            )
+        timestamp = new_timestamp
     log.debug("Final timestamp", extra={"timestamp": str(timestamp)})
     return timestamp  # type: ignore
 

@@ -45,3 +45,17 @@ def test_is_flag_enabled_false_value():
     ):
         result = flags_module.is_flag_enabled("test-flag")
         assert result is False
+
+
+def test_is_flag_enabled_handles_null_field():
+    """A null field value (empty STRING) must not crash; treated as disabled."""
+    import tailucas_pylib.flags as flags_module
+
+    flags_module._creds = None
+
+    mock_creds_instance = MagicMock()
+    mock_creds_instance.get_creds.return_value = None
+
+    with patch("tailucas_pylib.creds.Creds", return_value=mock_creds_instance):
+        result = flags_module.is_flag_enabled("test-flag")
+        assert result is False

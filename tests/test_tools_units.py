@@ -121,6 +121,17 @@ def test_update_section_deeply_nested():
     assert yaml_dict["l1"]["l2"]["l3"]["l4"]["key"] == "new"
 
 
+def test_update_section_does_not_mutate_namespace():
+    """update_section must not mutate the caller's namespace list."""
+    from tailucas_pylib.tools.yaml_interpol import update_section
+
+    yaml_dict = {"a": {"b": {"c": 1}}}
+    namespace = ["a", "b", "c"]
+    update_section(yaml_dict, namespace, 99)
+    assert namespace == ["a", "b", "c"]
+    assert yaml_dict["a"]["b"]["c"] == 99
+
+
 # ==============================================================
 # tools/config_interpol.py: load_config()
 # ==============================================================

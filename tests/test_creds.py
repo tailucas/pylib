@@ -108,7 +108,7 @@ def test_get_secret_or_env_reads_secret_file_and_validates_path(monkeypatch):
     monkeypatch.setattr(os.path, "isfile", lambda p: True)
 
     var_name = "MySecretName"
-    file_contents = "super_secret_value"
+    file_contents = "super_secret_value\n"
     expected_path = path.join(CONTAINER_SECRETS_PATH, var_name.lower())
 
     # fake open that asserts the path used matches expected_path and returns the contents
@@ -118,7 +118,19 @@ def test_get_secret_or_env_reads_secret_file_and_validates_path(monkeypatch):
         # assert open(expected_path).read() == file_contents
         result = get_secret_or_env(var_name)
         mock_file.assert_called_with(expected_path)
-        assert result == file_contents
+        assert result == "super_secret_value"
+
+
+def test_get_secret_or_env_strips_trailing_newline_from_secret_file(monkeypatch):
+    import os
+
+    from unittest.mock import mock_open, patch
+
+    from tailucas_pylib.creds import get_secret_or_env
+
+    monkeypatch.setattr(os.path, "isfile", lambda p: True)
+    with patch("builtins.open", mock_open(read_data="token-value\n")):
+        assert get_secret_or_env("OP_CONNECT_TOKEN") == "token-value"
 
 
 def test_assertions():
