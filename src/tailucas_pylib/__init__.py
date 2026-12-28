@@ -124,7 +124,12 @@ def setup_telemetry() -> None:
     """
     from opentelemetry import metrics, trace
     from opentelemetry._logs import set_logger_provider
-    from opentelemetry.sdk._logs import LoggerProvider, LoggingHandler
+    from opentelemetry.sdk._logs import LoggerProvider
+
+    try:
+        from opentelemetry.sdk._logs import LoggingHandler
+    except ImportError:  # pragma: no cover - removed in opentelemetry >= 1.46
+        LoggingHandler = None  # type: ignore[assignment]
     from opentelemetry.sdk._logs.export import BatchLogRecordProcessor
     from opentelemetry.sdk.metrics import MeterProvider
     from opentelemetry.sdk.metrics.export import PeriodicExportingMetricReader
@@ -225,7 +230,8 @@ def setup_telemetry() -> None:
     logger_provider = LoggerProvider(resource=resource)
     logger_provider.add_log_record_processor(BatchLogRecordProcessor(log_exporter))
     set_logger_provider(logger_provider)
-    log.addHandler(LoggingHandler(level=logging.NOTSET, logger_provider=logger_provider))
+    if LoggingHandler is not None:
+        log.addHandler(LoggingHandler(level=logging.NOTSET, logger_provider=logger_provider))
     log.debug("Bridged logger into OpenTelemetry", extra={"logger": log.name})
 
 
