@@ -98,10 +98,10 @@ sentry_sdk.init(send_default_pii=True)
 # imports this package as well, so the exporters are set up behind a check
 # instead of being imported unconditionally.
 _OTEL_EXPORTER_LOGGERS = (
-    "opentelemetry.exporter.otlp.proto.http._log_exporter",
+    "opentelemetry.exporter.otlp.proto.http.log_exporter",
     "opentelemetry.exporter.otlp.proto.http.metric_exporter",
     "opentelemetry.exporter.otlp.proto.http.trace_exporter",
-    "opentelemetry.exporter.otlp.proto.grpc._log_exporter",
+    "opentelemetry.exporter.otlp.proto.grpc.log_exporter",
     "opentelemetry.exporter.otlp.proto.grpc.metric_exporter",
     "opentelemetry.exporter.otlp.proto.grpc.trace_exporter",
 )
@@ -123,14 +123,14 @@ def setup_telemetry() -> None:
     that only needs credentials must not require the `monitoring` extra.
     """
     from opentelemetry import metrics, trace
-    from opentelemetry._logs import set_logger_provider
-    from opentelemetry.sdk._logs import LoggerProvider
+    from opentelemetry.logs import set_logger_provider
+    from opentelemetry.sdk.logs import LoggerProvider
 
     try:
-        from opentelemetry.sdk._logs import LoggingHandler
-    except ImportError:  # pragma: no cover - removed in opentelemetry >= 1.46
+        from opentelemetry.instrumentation.logging.handler import LoggingHandler
+    except ImportError:  # instrumentation package not installed
         LoggingHandler = None  # type: ignore[assignment]
-    from opentelemetry.sdk._logs.export import BatchLogRecordProcessor
+    from opentelemetry.sdk.logs.export import BatchLogRecordProcessor
     from opentelemetry.sdk.metrics import MeterProvider
     from opentelemetry.sdk.metrics.export import PeriodicExportingMetricReader
     from opentelemetry.sdk.resources import Resource
@@ -172,7 +172,7 @@ def setup_telemetry() -> None:
     metric_exporter: Any
     log_exporter: Any
     if otel_protocol == "grpc":
-        from opentelemetry.exporter.otlp.proto.grpc._log_exporter import (
+        from opentelemetry.exporter.otlp.proto.grpc.log_exporter import (
             OTLPLogExporter as GrpcOTLPLogExporter,
         )
         from opentelemetry.exporter.otlp.proto.grpc.metric_exporter import (
@@ -186,7 +186,7 @@ def setup_telemetry() -> None:
         metric_exporter = GrpcOTLPMetricExporter()
         log_exporter = GrpcOTLPLogExporter()
     elif otel_protocol == "http/protobuf":
-        from opentelemetry.exporter.otlp.proto.http._log_exporter import (
+        from opentelemetry.exporter.otlp.proto.http.log_exporter import (
             OTLPLogExporter as HttpOTLPLogExporter,
         )
         from opentelemetry.exporter.otlp.proto.http.metric_exporter import (

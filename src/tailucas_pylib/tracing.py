@@ -148,7 +148,7 @@ def shutdown() -> None:
     """
     try:
         from opentelemetry import metrics, trace
-        from opentelemetry._logs import get_logger_provider
+        from opentelemetry.logs import get_logger_provider
     except ImportError:
         return
     with contextlib.suppress(Exception):
