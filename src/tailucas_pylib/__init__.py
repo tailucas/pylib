@@ -294,4 +294,5 @@ if DEVICE_NAME is None:
     DEVICE_NAME = APP_NAME
     DEVICE_NAME_BASE = APP_NAME
 
-from .health import HealthServer, HealthState
+from .health import HealthServer as HealthServer  # noqa: E402
+from .health import HealthState as HealthState  # noqa: E402
