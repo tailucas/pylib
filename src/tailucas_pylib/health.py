@@ -64,9 +64,7 @@ class HealthState:
     def snapshot(self) -> dict[str, Any]:
         with self._lock:
             now = time.monotonic()
-            last_sample_age = (
-                None if self._last_sample_at is None else now - self._last_sample_at
-            )
+            last_sample_age = None if self._last_sample_at is None else now - self._last_sample_at
             ready = self._ready
             healthy = self._healthy
             status = "ok" if (ready and healthy) else ("starting" if not ready else "error")

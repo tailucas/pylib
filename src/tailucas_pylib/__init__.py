@@ -126,10 +126,13 @@ def setup_telemetry() -> None:
     from opentelemetry.logs import set_logger_provider
     from opentelemetry.sdk.logs import LoggerProvider
 
+    logging_handler_cls: Any
     try:
         from opentelemetry.instrumentation.logging.handler import LoggingHandler
+
+        logging_handler_cls = LoggingHandler
     except ImportError:  # instrumentation package not installed
-        LoggingHandler = None  # type: ignore[assignment]
+        logging_handler_cls = None
     from opentelemetry.sdk.logs.export import BatchLogRecordProcessor
     from opentelemetry.sdk.metrics import MeterProvider
     from opentelemetry.sdk.metrics.export import PeriodicExportingMetricReader
@@ -230,8 +233,8 @@ def setup_telemetry() -> None:
     logger_provider = LoggerProvider(resource=resource)
     logger_provider.add_log_record_processor(BatchLogRecordProcessor(log_exporter))
     set_logger_provider(logger_provider)
-    if LoggingHandler is not None:
-        log.addHandler(LoggingHandler(level=logging.NOTSET, logger_provider=logger_provider))
+    if logging_handler_cls is not None:
+        log.addHandler(logging_handler_cls(level=logging.NOTSET, logger_provider=logger_provider))
     log.debug("Bridged logger into OpenTelemetry", extra={"logger": log.name})
 
 
