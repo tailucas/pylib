@@ -93,6 +93,12 @@ Heavy or situational dependencies are optional extras: `aws`, `creds`,
 - Keep the README module inventory in sync when adding/removing modules.
 - Bump `version` in `pyproject.toml` for any published change; downstream apps
   use `>=` bounds, so breaking changes require a minor bump and a note.
+- Version bump timing: commit the functional change first, then bump `version`
+  (and refresh `uv.lock` with `uv lock`) in a follow-up commit such as
+  `chore: bump version to X.Y.Z`. Do not bump again while that bump commit has
+  not been pushed yet (no push since the last bump) — additional local commits
+  stay under the same unreleased version. Once pushed, the next change starts
+  with a fresh bump.
 - Dependency upgrades are a documented, one-prompt procedure: `uv lock
   --upgrade`, `uv sync --all-extras --all-groups`, `uv lock --check`, `uv
   build` (all four via `make update`). See `dependencies.md` for the options,
