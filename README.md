@@ -26,7 +26,7 @@ The package is organized under `src/tailucas_pylib/` with the following key modu
   - `process.py`: Signal handler (`SignalHandler`) with subprocess execution (`exec_cmd`) helpers.
 
 * **Communication:**
-  - `rabbit.py`: [RabbitMQ][rabbit-url] integration with `MQConnection`, `ZMQListener` (consumes RabbitMQ messages and forwards to ZMQ), and `RabbitMQRelay` (bridges ZMQ to RabbitMQ). `TracingZMQListener` and `TracingRabbitMQRelay` are the trace-aware bridges: a carrier that arrived inside the body is forwarded beside the payload, and re-injected when the relay publishes.
+  - `rabbit.py`: [RabbitMQ][rabbit-url] integration using pika's thread-safe `Connection`, with `MQConnection`, `ZMQListener` (consumes RabbitMQ messages and forwards to ZMQ), and `RabbitMQRelay` (bridges ZMQ to RabbitMQ). `TracingZMQListener` and `TracingRabbitMQRelay` are the trace-aware bridges: a carrier that arrived inside the body is forwarded beside the payload, and re-injected when the relay publishes.
   - `zmq.py`: [ZeroMQ][zmq-url] socket creation, lifecycle management (`Closable`), and graceful context teardown.
 
 * **Observability:**

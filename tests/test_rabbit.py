@@ -1,13 +1,20 @@
 """Tests for the RabbitMQ bridges that carry trace context (no broker, no network)."""
 
+import queue
+import threading
+from types import SimpleNamespace
+
 import pytest
 
 pytest.importorskip("pika", reason="requires the 'mq' extra")
 pytest.importorskip("umsgpack", reason="requires the 'mq' extra")
 
 import umsgpack  # noqa: E402
+from pika.exceptions import AMQPConnectionError, StreamLostError  # noqa: E402
 
+from tailucas_pylib import threads  # noqa: E402
 from tailucas_pylib.rabbit import (  # noqa: E402
+    MQConnection,
     RabbitMQRelay,
     TracingRabbitMQRelay,
     TracingZMQListener,
@@ -51,6 +58,11 @@ def _listener(cls=ZMQListener):
     """A listener without a broker connection: only the callback is under test."""
     listener = cls.__new__(cls)
     listener.processor = _Processor()
+    listener._mq_channel = SimpleNamespace(is_closed=False)
+    listener._mq_close_reason = None
+    listener._mq_closed = threading.Event()
+    listener._mq_stopping = False
+    listener._mq_messages = queue.Queue()
     return listener
 
 
@@ -60,6 +72,99 @@ def _relay(cls):
     relay._mq_config_exchange = "home_automation"
     relay._mq_channel = _Channel()
     return relay
+
+
+# -- connections -------------------------------------------------------------
+
+
+def test_mq_connection_uses_the_thread_safe_connection(monkeypatch):
+    created = []
+
+    class _FakeConnection:
+        is_closed = False
+
+        def __init__(self, parameters, on_close_callback):
+            self.parameters = parameters
+            self.on_close_callback = on_close_callback
+            created.append(self)
+
+    monkeypatch.setattr("tailucas_pylib.rabbit.pika.Connection", _FakeConnection)
+    connection = MQConnection(
+        name="test-mq-connection",
+        mq_server_address="rabbitmq.example",
+        mq_exchange_name="home_automation",
+    )
+    try:
+        connection._setup_connection()
+    finally:
+        connection.untrack()
+    assert connection._mq_connection is created[0]
+    assert created[0].parameters.host == "rabbitmq.example"
+    created[0].on_close_callback(created[0], StreamLostError("lost"))
+    assert connection._mq_closed.is_set()
+    assert isinstance(connection._mq_close_reason, StreamLostError)
+
+
+def test_mq_connection_tries_each_rabbitmq_server(monkeypatch):
+    attempted = []
+
+    class _FakeConnection:
+        is_closed = False
+
+        def __init__(self, parameters, on_close_callback):
+            attempted.append(parameters.host)
+            if parameters.host == "unavailable":
+                raise AMQPConnectionError("unavailable")
+            self.on_close_callback = on_close_callback
+
+    monkeypatch.setattr("tailucas_pylib.rabbit.pika.Connection", _FakeConnection)
+    connection = MQConnection(
+        name="test-mq-fallback",
+        mq_server_address=["unavailable", "rabbitmq.example"],
+        mq_exchange_name="home_automation",
+    )
+    try:
+        connection._setup_connection()
+    finally:
+        connection.untrack()
+    assert attempted == ["unavailable", "rabbitmq.example"]
+    assert isinstance(connection._mq_connection, _FakeConnection)
+
+
+def test_relay_uses_the_thread_safe_connection(monkeypatch):
+    created = []
+
+    class _FakeChannel:
+        def __init__(self):
+            self.exchanges = []
+
+        def exchange_declare(self, **kwargs):
+            self.exchanges.append(kwargs)
+
+    class _FakeConnection:
+        def __init__(self, parameters):
+            self.parameters = parameters
+            self.channel_instance = _FakeChannel()
+            created.append(self)
+
+        def channel(self):
+            return self.channel_instance
+
+    monkeypatch.setattr("tailucas_pylib.rabbit.pika.Connection", _FakeConnection)
+    relay = RabbitMQRelay(
+        zmq_url="inproc://test-relay",
+        mq_server_address="rabbitmq.example",
+        mq_exchange_name="home_automation",
+        mq_topic_filter="event.#",
+        mq_exchange_type="topic",
+    )
+    try:
+        assert relay._mq_connection is created[0]
+        assert created[0].channel_instance.exchanges == [
+            {"exchange": "home_automation", "exchange_type": "topic"}
+        ]
+    finally:
+        relay.untrack()
 
 
 # -- consuming ---------------------------------------------------------------
@@ -101,6 +206,47 @@ def test_tracing_listener_forwards_a_non_mapping_body():
     listener = _listener(TracingZMQListener)
     listener.callback(None, _Method(), None, umsgpack.packb(["a", "b"]))
     assert listener.processor.sent == [{"sms": ["a", "b"]}]
+
+
+def test_listener_queues_deliveries_for_the_listener_thread(monkeypatch):
+    monkeypatch.setattr(threads, "shutting_down", False)
+    listener = _listener()
+    body = umsgpack.packb({"device_key": "Test Camera"})
+    listener._on_message(None, _Method(), None, body)
+    assert listener.processor.sent == []
+    listener._drain_messages()
+    assert listener.processor.sent == [{"sms": {"device_key": "Test Camera"}}]
+
+
+def test_listener_raises_a_forwarding_failure_on_drain(monkeypatch):
+    monkeypatch.setattr(threads, "shutting_down", False)
+
+    class _FailingProcessor:
+        def send_pyobj(self, _obj):
+            raise ValueError("forward failed")
+
+    listener = _listener()
+    listener.processor = _FailingProcessor()
+    listener._on_message(
+        None, _Method(), None, umsgpack.packb({"device_key": "Test Camera"})
+    )
+    with pytest.raises(ValueError, match="forward failed"):
+        listener._drain_messages()
+
+
+def test_listener_reports_a_closed_channel(monkeypatch):
+    monkeypatch.setattr(threads, "shutting_down", False)
+    listener = _listener()
+    listener._mq_channel = SimpleNamespace(is_closed=True)
+    with pytest.raises(ResourceWarning, match="channel closed"):
+        listener._raise_if_interrupted()
+
+
+def test_listener_ignores_interruption_after_stop(monkeypatch):
+    monkeypatch.setattr(threads, "shutting_down", False)
+    listener = _listener()
+    listener._mq_stopping = True
+    listener._raise_if_interrupted()
 
 
 # -- producing ---------------------------------------------------------------

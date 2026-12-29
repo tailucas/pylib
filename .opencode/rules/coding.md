@@ -60,6 +60,11 @@ Heavy or situational dependencies are optional extras: `aws`, `creds`,
   from app code.
 - Blocking waits must use `interruptable_sleep.wait(...)` rather than
   `time.sleep(...)` so shutdown can interrupt them.
+- RabbitMQ uses `pika.Connection` (`pika>=1.5`; `BlockingConnection` is
+  deprecated in 1.5 and removed in 2.0). Its delivery callbacks run on pika's
+  worker thread, so `ZMQListener` queues deliveries and forwards them on the
+  listener thread; never use a ZMQ socket from the pika callback. `pika.Connection`
+  takes one `ConnectionParameters`, so multi-server fallback is explicit.
 
 ## 4. Error Handling Posture
 

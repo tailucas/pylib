@@ -22,7 +22,7 @@ monitoring = [
     "opentelemetry-sdk>=1.46.0",
 ]
 mq = [
-    "pika>=1.3.2",
+    "pika>=1.5.0",
     "pyzmq>=27.0.2",
     "simplejson>=3.20.1",
     "u-msgpack-python>=2.8.0",

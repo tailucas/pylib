@@ -1,4 +1,4 @@
-import contextlib
+import queue
 import threading
 from collections.abc import Mapping
 
@@ -20,7 +20,8 @@ from .handler import exception_handler
 from .tracing import detach_carrier, extract_context, inject_into
 
 ignore_logger("pika.adapters.base_connection")
-ignore_logger("pika.adapters.blocking_connection")
+ignore_logger("pika.adapters.select_connection")
+ignore_logger("pika.adapters.thread_safe_connection")
 ignore_logger("pika.channel")
 ignore_logger("pika.adapters.utils.io_services_utils")
 
@@ -68,6 +69,9 @@ class MQConnection(AppThread):
         self._mq_connection = None
         self._mq_channel = None
         self._mq_queue_name = None
+        self._mq_close_reason = None
+        self._mq_closed = threading.Event()
+        self._mq_stopping = False
 
     def _basic_publish(
         self, routing_key, event_payload, close_channel=False, close_connection=False
@@ -124,11 +128,35 @@ class MQConnection(AppThread):
         if not success:
             raise AssertionError("No success after publish attempt.")
 
+    def _on_connection_closed(self, connection, reason):
+        if connection is not self._mq_connection:
+            return
+        self._mq_close_reason = reason
+        self._mq_closed.set()
+
     def _setup_connection(self):
         if self._mq_connection is None or self._mq_connection.is_closed:
             if self._mq_connection:
                 log.debug("Recreating RabbitMQ connection...")
-            self._mq_connection = pika.BlockingConnection(parameters=self._pika_parameters)
+            self._mq_connection = None
+            self._mq_close_reason = None
+            self._mq_closed.clear()
+            errors: list[Exception] = []
+            for parameters in self._pika_parameters:
+                try:
+                    self._mq_connection = pika.Connection(
+                        parameters=parameters,
+                        on_close_callback=self._on_connection_closed,
+                    )
+                    break
+                except (AMQPConnectionError, TimeoutError) as e:
+                    errors.append(e)
+            if self._mq_connection is None:
+                if errors and isinstance(errors[-1], AMQPConnectionError):
+                    raise errors[-1]
+                if errors:
+                    raise AMQPConnectionError(str(errors[-1])) from errors[-1]
+                raise AMQPConnectionError("No RabbitMQ server parameters configured")
 
     def _setup_channel(self):
         self._setup_connection()
@@ -170,6 +198,8 @@ class MQConnection(AppThread):
                 log.debug(self.__class__.__name__, exc_info=True)
 
     def stop(self):
+        self._mq_stopping = True
+        self._mq_closed.set()
         self._close_channel()
         self._close_connection()
 
@@ -192,6 +222,7 @@ class ZMQListener(MQConnection):
             mq_exchange_type=mq_exchange_type,
         )
         self._zmq_url = zmq_url
+        self._mq_messages: queue.Queue[tuple[object, object, object, bytes]] = queue.Queue()
 
     def _setup_channel(self):
         MQConnection._setup_channel(self)
@@ -201,8 +232,48 @@ class ZMQListener(MQConnection):
             routing_key=self._mq_topic_filter,
         )
         self._mq_channel.basic_consume(  # type: ignore
-            queue=self._mq_queue_name, on_message_callback=self.callback, auto_ack=True
+            queue=self._mq_queue_name, on_message_callback=self._on_message, auto_ack=True
         )
+
+    def _on_message(self, ch, method, properties, body):
+        # pika dispatches deliveries on its own worker thread; forward from the
+        # listener thread so the ZMQ socket is only used by its owning thread.
+        self._mq_messages.put((ch, method, properties, body))
+
+    def _drain_messages(self):
+        while True:
+            try:
+                message = self._mq_messages.get_nowait()
+            except queue.Empty:
+                return
+            self.callback(*message)
+
+    def _raise_if_interrupted(self):
+        if threads.shutting_down or self._mq_stopping:
+            return
+        reason = self._mq_close_reason
+        if reason is not None:
+            raise ResourceWarning(f"Consumer interrupted: {repr(reason)}") from reason
+        raise ResourceWarning("Consumer interrupted: channel closed")
+
+    def _wait_for_consumer(self):
+        while not threads.shutting_down:
+            if self._mq_stopping:
+                break
+            try:
+                message = self._mq_messages.get(timeout=1)
+            except queue.Empty:
+                if (
+                    self._mq_closed.is_set()
+                    or self._mq_channel is None
+                    or self._mq_channel.is_closed
+                ):
+                    break
+                continue
+            self.callback(*message)
+        if not threads.shutting_down and not self._mq_stopping:
+            self._drain_messages()
+        self._raise_if_interrupted()
 
     # noinspection PyBroadException
     def run(self):
@@ -213,17 +284,7 @@ class ZMQListener(MQConnection):
             try:
                 self._setup_channel()
                 log.debug("Ready for RabbitMQ messages.")
-
-                def _stop_on_shutdown():
-                    while not threads.shutting_down:
-                        threads.interruptable_sleep.wait(1)
-                    channel = self._mq_channel
-                    if channel is not None:
-                        with contextlib.suppress(Exception):
-                            channel.stop_consuming()
-
-                threading.Thread(target=_stop_on_shutdown, daemon=True).start()
-                self._mq_channel.start_consuming()  # type: ignore
+                self._wait_for_consumer()
             except (
                 AMQPConnectionError,
                 ConnectionClosedByBroker,
@@ -305,8 +366,8 @@ class RabbitMQRelay(AppThread):
         self._source_socket_type = zmq.PULL
 
         self._mq_config_server = mq_server_address
-        self._mq_connection = pika.BlockingConnection(
-            pika.ConnectionParameters(
+        self._mq_connection = pika.Connection(
+            parameters=pika.ConnectionParameters(
                 host=self._mq_config_server,
                 blocked_connection_timeout=BLOCKED_CONNECTION_TIMEOUT,
             )
