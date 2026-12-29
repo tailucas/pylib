@@ -86,7 +86,11 @@ Heavy or situational dependencies are optional extras: `aws`, `creds`,
 - Tests that assert on log output must follow the structured-logging testing
   rules in `logging.md` (assert static messages or `extra` fields, never
   interpolated text).
-- Tests must not require network/1Password; mock or skip otherwise.
+- Tests must not require network/1Password; mock or skip otherwise. Live
+  1Password tests gate on configured credentials (for example the shared
+  `require_onepassword` fixture) and skip automatically when credentials are
+  unavailable, such as in CI, while still running locally when `OP_*` credentials
+  are present.
 
 ## 7. Documentation & Versioning
 

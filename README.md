@@ -157,7 +157,7 @@ I have [various projects][tailucas-url] that use this tool chain. For example, m
 <!-- TESTING -->
 ## Testing
 
-Tests use [pytest](https://docs.pytest.org/) with coverage. Some tests exercise live services (1Password Connect Server or Service Account, AWS session setup) and expect the `OP_CONNECT_HOST`, `OP_CONNECT_TOKEN`, `OP_VAULT` and `OP_SERVICE_ACCOUNT_TOKEN` environment variables. For deterministic results regardless of the ambient environment, the suite pins `TZ=UTC` and `APP_NAME=test` itself (see [conftest.py](conftest.py)).
+Tests use [pytest](https://docs.pytest.org/) with coverage. Some tests exercise live services (1Password Connect Server or Service Account, AWS session setup) when the `OP_CONNECT_HOST`, `OP_CONNECT_TOKEN`, `OP_VAULT` and `OP_SERVICE_ACCOUNT_TOKEN` environment variables are configured; they skip automatically when 1Password credentials are not available (for example in CI). For deterministic results regardless of the ambient environment, the suite pins `TZ=UTC` and `APP_NAME=test` itself (see [conftest.py](conftest.py)).
 
 ### Quick run (all extras)
 
@@ -183,7 +183,7 @@ uv run hatch env prune
 
 Tests that require an unavailable optional dependency skip themselves via `pytest.importorskip`, so every combination runs as much of the suite as its installed extras allow. Per-environment coverage data is written to `.coverage.<env-name>`.
 
-Note that a full matrix run executes the live 1Password tests many times over, and the 1Password service-account API rate limit is shared across them. An occasional `RateLimitExceeded` failure during a full run is transient; re-run the affected environment to confirm.
+Note that when 1Password credentials are configured, a full matrix run executes the live 1Password tests many times over, and the 1Password service-account API rate limit is shared across them. An occasional `RateLimitExceeded` failure during a full run is transient; re-run the affected environment to confirm.
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 

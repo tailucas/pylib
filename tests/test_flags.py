@@ -3,7 +3,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 
-def test_flag():
+def test_flag(require_onepassword):
     pytest.importorskip("onepasswordconnectsdk.client")
     from tailucas_pylib.flags import is_flag_enabled
     assert is_flag_enabled("my-test-flag") is True

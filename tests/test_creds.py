@@ -71,6 +71,11 @@ def setup_creds(request):
     return creds
 
 
+def _require_live_creds(creds):
+    if creds.connect_client is None and creds.service_client is None:
+        pytest.skip("1Password credentials are not available")
+
+
 def test_get_secret_or_env_returns_env_when_no_secrets_dir(monkeypatch):
     import os
 
@@ -150,6 +155,7 @@ def test_single_active_client(setup_creds):
 
 @pytest.mark.parametrize("setup_creds", ["use_connect_client"], indirect=True)
 def test_get_creds_connect_server(setup_creds):
+    _require_live_creds(setup_creds)
     with pytest.raises(AssertionError, match="Ambiguous field specification"):
         setup_creds.get_creds("Test")
     with pytest.raises(
@@ -160,12 +166,14 @@ def test_get_creds_connect_server(setup_creds):
 
 
 def test_get_creds_service_account(setup_creds):
+    _require_live_creds(setup_creds)
     assert setup_creds.get_creds("Test/username") == "testuser"
     assert setup_creds.get_creds("Test/password") == "testpass"
     assert setup_creds.get_creds("Test/testsection1/password") == "testsection1pass"
 
 
 def test_get_fields_from_sections(setup_creds):
+    _require_live_creds(setup_creds)
     assert setup_creds.get_fields_from_sections("Test", ["testsection2", "testsection3"]) == {
         "FOO": "foovalue",
         "BAR": "barvalue",
